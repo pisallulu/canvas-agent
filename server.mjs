@@ -79,6 +79,11 @@ How this project works:
 - If a tool is missing, say which one and give the exact install command for ${WIN ? 'Windows' : process.platform}.
 - Reply in short, plain words. The person may not be a programmer.`;
 const RUN = ['python', 'python3', 'py', 'ffmpeg', 'ffprobe', 'node'];
+// Claude Code refuses every other program, and nobody can approve one while it works. Say so with each message, or finished work gets stuck.
+const LIMITS = `Which commands work here: only ${RUN.join(', ')}. Every other command is refused, including mv, cp, sed, which, curl and grep, and the person has no way to approve one, so never ask them to.
+- Run one plain command at a time, without &&, ;, pipes or line breaks. Change files with your editing tools. For anything longer, write a script in work/ and run it with python or node.
+- Move a finished movie like this: python -c "import os; os.rename('work/film.mp4', 'renders/v001-film.mp4')". Check first that the new name is free.
+- Install Python packages with: python -m pip install --target work/libs NAME`;
 const quote = a => /[^\w@%+=:,./\\-]/.test(a) ? `"${a.replaceAll('"', '')}"` : a;
 
 function send(p, job, again) {
@@ -92,6 +97,7 @@ function send(p, job, again) {
   const id = c.sessions[agent], other = c.messages.length && !id, cut = c.messages.at(-1)?.error === 'Stopped.';
   const prompt = [id ? '' : setup(), other ? 'This project already has work in it. Read project-notes.md and look at renders/ and the source files before you continue.' : '',
     cut ? 'The person stopped the last turn before it finished. Some files may be half done, so check them before you rely on them.' : '',
+    agent === 'claude' ? LIMITS : '',
     agent === 'claude' && !net ? 'Web search and web pages are off for this message. If you need them, ask the person to tick the web box.' : '',
     film ? `The person is looking at: ${film}` : '', lines.length ? `Comments pinned on ${film}:\n${lines.join('\n')}` : '', text ? `Message:\n${text}` : lines.length ? 'Make these changes and render a new version.' : ''].filter(Boolean).join('\n\n');
   if (!again) { c.messages.push({ who: 'you', text, notes: notes.map(n => ({ t: n.t, text: n.text })), at: stamp }); saveChat(p) }

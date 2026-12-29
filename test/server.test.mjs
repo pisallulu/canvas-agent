@@ -94,6 +94,7 @@ test('unsent comments are saved per version', async () => {
 test('Claude gets web access only when asked', async () => {
   await say('one'); let { args, prompt } = calls().at(-1);
   assert.equal(args[args.indexOf('--disallowedTools') + 1], 'WebSearch,WebFetch'); assert.ok(!args[args.indexOf('--allowedTools') + 1].includes('Web')); assert.match(prompt, /web pages are off/);
+  assert.match(prompt, /only python, .*node\. Every other command is refused/);
   await say('two', { net: true }); ({ args } = calls().at(-1));
   assert.ok(!args.includes('--disallowedTools')); assert.match(args[args.indexOf('--allowedTools') + 1], /^WebSearch,WebFetch/); assert.equal(args[args.indexOf('--resume') + 1], 'sess-1');
 });
