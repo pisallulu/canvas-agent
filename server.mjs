@@ -89,8 +89,9 @@ function send(p, job, again) {
     if (n.pic) { pic = `.canvas/frames/${stamp}-${i + 1}.jpg`; fs.writeFileSync(path.join(p.dir, pic), Buffer.from(n.pic, 'base64')); pics.push(pic) }
     lines.push(`${i + 1}. At ${n.t.toFixed(2)} s, at pixel x=${n.x}, y=${n.y} of ${n.w}x${n.h}: ${n.text}${pic ? ` (frame with the spot circled in yellow: ${pic})` : ''}`);
   });
-  const id = c.sessions[agent], other = c.messages.length && !id;
+  const id = c.sessions[agent], other = c.messages.length && !id, cut = c.messages.at(-1)?.error === 'Stopped.';
   const prompt = [id ? '' : setup(), other ? 'This project already has work in it. Read project-notes.md and look at renders/ and the source files before you continue.' : '',
+    cut ? 'The person stopped the last turn before it finished. Some files may be half done, so check them before you rely on them.' : '',
     agent === 'claude' && !net ? 'Web search and web pages are off for this message. If you need them, ask the person to tick the web box.' : '',
     film ? `The person is looking at: ${film}` : '', lines.length ? `Comments pinned on ${film}:\n${lines.join('\n')}` : '', text ? `Message:\n${text}` : lines.length ? 'Make these changes and render a new version.' : ''].filter(Boolean).join('\n\n');
   if (!again) { c.messages.push({ who: 'you', text, notes: notes.map(n => ({ t: n.t, text: n.text })), at: stamp }); saveChat(p) }
@@ -106,7 +107,7 @@ function send(p, job, again) {
   }
   const exe = agents[agent], shell = WIN && /\.cmd$/i.test(exe);
   const child = spawn(shell ? quote(exe) : exe, shell ? args.map(quote) : args, { cwd: p.dir, shell, windowsHide: true, detached: !WIN, stdio: ['pipe', 'pipe', 'pipe'] });
-  const run = runs[p.id] = { child, agent, started: stamp, doing: 'Starting', reply: [], err: '', failed: '', denied: [] };
+  const run = runs[p.id] = { child, agent, started: stamp, doing: 'Starting', reply: [], said: [], err: '', failed: '', denied: [] };
   let buf = '';
   child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
   child.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); let e; try { e = JSON.parse(l) } catch { continue } try { event(p, run, e) } catch { } } });
@@ -116,11 +117,13 @@ function send(p, job, again) {
   const end = code => {
     if (over) return; over = true; delete runs[p.id];
     // The saved conversation is gone, so nothing has run yet: send the same message again in a new one.
-    if (id && !again && !run.stopped && !run.reply.length && /no conversation found|no rollout found|(session|thread|conversation)[^\n]{0,80}not found/i.test(run.failed + '\n' + run.err)) {
+    if (id && !again && !run.stopped && !run.said.length && /no conversation found|no rollout found|(session|thread|conversation)[^\n]{0,80}not found/i.test(run.failed + '\n' + run.err)) {
       delete c.sessions[agent]; try { saveChat(p); return send(p, job, true) } catch (e) { run.failed = e.message }
     }
-    let out = run.reply.join('\n\n').trim();
     const bad = run.stopped ? 'Stopped.' : run.failed || (code ? run.err.trim().split('\n').slice(-6).join('\n') || `The agent stopped with code ${code}.` : '');
+    // A turn that was cut short keeps what the agent said so far, and its conversation, so the next message carries on.
+    let out = (bad && run.said.length ? run.said : run.reply).join('\n\n').trim();
+    if (bad && /^[\w-]+$/.test(run.sid || '')) c.sessions[agent] = run.sid;
     if (run.denied.length) out += `\n\nNot allowed to run: ${[...new Set(run.denied)].slice(0, 4).join(', ')}`;
     c.messages.push({ who: agent, text: out || (bad ? '' : 'Finished, with no message.'), error: bad, at: Date.now() }); try { saveChat(p) } catch (e) { console.error(`Could not save the chat: ${e.message}`) }
   };
@@ -131,7 +134,7 @@ function event(p, run, e) {
   if (run.agent === 'claude') {
     if (e.type === 'system' && e.subtype === 'init' && e.session_id) { run.sid = e.session_id }
     if (e.type === 'assistant' && !e.parent_tool_use_id) for (const b of e.message?.content || []) {
-      if (b.type === 'text' && b.text.trim()) { run.last = b.text; run.doing = short(b.text) }
+      if (b.type === 'text' && b.text.trim()) { run.last = b.text; run.said.push(b.text.trim()); run.doing = short(b.text) }
       if (b.type === 'tool_use') run.doing = short(b.input?.description || (b.input?.file_path ? `${b.name}: ${path.basename(b.input.file_path)}` : b.input?.command || b.name));
     }
     if (e.type === 'result') {
@@ -142,7 +145,7 @@ function event(p, run, e) {
     if (e.type === 'thread.started') run.sid = e.thread_id;
     if (e.item?.type === 'command_execution' && e.type === 'item.started') run.doing = short(e.item.command);
     if (e.item?.type === 'file_change') run.doing = 'Editing files';
-    if (e.item?.type === 'agent_message' && e.type === 'item.completed') { run.reply = [e.item.text]; run.doing = short(e.item.text) }
+    if (e.item?.type === 'agent_message' && e.type === 'item.completed') { run.reply = [e.item.text]; run.said.push(String(e.item.text || '').trim()); run.doing = short(e.item.text) }
     if (e.type === 'turn.completed' && /^[\w-]+$/.test(run.sid || '')) c.sessions.codex = run.sid;
     if (e.type === 'turn.failed' || e.type === 'error') run.failed = String(e.error?.message || e.message || 'Codex reported an error.').slice(0, 600);
     if (e.type === 'turn.completed') run.failed = '';
