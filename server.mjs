@@ -157,6 +157,8 @@ function halt(run) { run.stopped = true; if (WIN) spawn('taskkill', ['/PID', Str
 const body = (q, max) => new Promise((ok, no) => { const a = []; let n = 0; q.on('data', d => { n += d.length; if (n > max) { no(Error('That is too large.')); q.destroy() } else a.push(d) }); q.on('end', () => ok(Buffer.concat(a))); q.on('error', no) });
 const cleanNotes = l => (Array.isArray(l) ? l : []).slice(0, 20).map(n => ({ t: num(n.t), x: Math.round(num(n.x)), y: Math.round(num(n.y)), w: num(n.w), h: num(n.h), text: String(n.text || '').slice(0, 2000), pic: typeof n.pic === 'string' ? n.pic : '' }));
 const num = v => Number.isFinite(+v) ? Math.max(0, +v) : 0;
+// These hold nothing private, so they need no key. No other file of the app is served.
+const PAGE = { '/style.css': 'text/css', '/app.js': 'text/javascript' };
 const server = http.createServer(async (q, s) => {
   const json = (v, code = 200) => { s.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); s.end(JSON.stringify(v)) };
   try {
@@ -166,6 +168,10 @@ const server = http.createServer(async (q, s) => {
     if (a === '/' && q.method === 'GET') {
       s.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer', 'cross-origin-resource-policy': 'same-origin' });
       return s.end(fs.readFileSync(path.join(APP, 'index.html'), 'utf8').replace('__KEY__', KEY));
+    }
+    if (Object.hasOwn(PAGE, a) && q.method === 'GET') {
+      s.writeHead(200, { 'content-type': `${PAGE[a]}; charset=utf-8`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'cross-origin-resource-policy': 'same-origin' });
+      return s.end(fs.readFileSync(path.join(APP, a.slice(1))));
     }
     if ((q.headers['x-key'] || u.searchParams.get('k')) !== KEY) return json({ error: 'Reload this page.' }, 403);
     const p = get(u.searchParams.get('p'));

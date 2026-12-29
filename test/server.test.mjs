@@ -36,7 +36,7 @@ const calls = () => fs.readFileSync(path.join(BIN, 'calls.jsonl'), 'utf8').trim(
 
 before(async () => {
   for (const d of [APP, BIN, path.join(FILM, 'renders')]) fs.mkdirSync(d, { recursive: true });
-  for (const f of ['server.mjs', 'index.html']) fs.copyFileSync(path.join(ROOT, f), path.join(APP, f));
+  for (const f of ['server.mjs', 'index.html', 'style.css', 'app.js']) fs.copyFileSync(path.join(ROOT, f), path.join(APP, f));
   fs.writeFileSync(path.join(BIN, 'fake.mjs'), FAKE);
   if (process.platform === 'win32') fs.writeFileSync(path.join(BIN, 'claude.cmd'), '@node "%~dp0fake.mjs" %*\r\n');
   else fs.writeFileSync(path.join(BIN, 'claude'), '#!/bin/sh\nexec node "$(dirname "$0")/fake.mjs" "$@"\n', { mode: 0o755 });
@@ -50,7 +50,7 @@ before(async () => {
   for (let i = 0; i < 100 && !log.includes('is running'); i++) await wait(100);
   // Never go on with the real Claude Code.
   assert.ok(log.includes(`Claude Code: ${path.join(BIN, 'claude')}`), `The stand-in was not picked up:\n${log}`);
-  key = /KEY='(\w+)'/.exec((await request('/')).body)[1];
+  key = /name="key" content="(\w+)"/.exec((await request('/')).body)[1];
 });
 after(async () => { if (server && server.exitCode === null) { const closed = new Promise(r => server.once('close', r)); server.kill(); await closed } fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) });
 
@@ -58,6 +58,10 @@ test('requests need the right address and key', async () => {
   assert.equal((await request('/api/state')).code, 403);
   assert.equal((await request('/', { host: 'evil.example' })).code, 403);
   assert.equal((await request('/api/state', { 'x-key': key })).code, 200);
+});
+test('the page gets its own files and nothing else', async () => {
+  for (const [f, type] of [['/style.css', 'text/css'], ['/app.js', 'text/javascript']]) { const r = await request(f); assert.equal(r.code, 200); assert.ok(r.headers['content-type'].startsWith(type)) }
+  for (const f of ['/server.mjs', '/projects.json', '/../server.mjs']) assert.equal((await request(f)).code, 403);
 });
 test('a film with a missing folder stays in the list', async () => {
   assert.equal((await api('state')).projects.find(p => p.id === 'away1').missing, true);
