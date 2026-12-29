@@ -38,3 +38,12 @@ Ctrl + mouse wheel zooms. Space plays. Arrow keys step one frame.
 - Both agents use your own accounts and their usage limits.
 
 Films are saved in `projects/`, which Git ignores.
+
+## Tests
+
+Run `node --test test/server.test.mjs`. The tests use a temporary folder and a stand-in agent,
+so they do not touch your films or your Claude usage.
+
+## License
+
+[MIT](LICENSE). The Cinetic Studio skill is a separate project and is not covered by this license.
