@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const APP = path.dirname(fileURLToPath(import.meta.url)), WIN = process.platform === 'win32', HOME = os.homedir();
@@ -51,6 +51,15 @@ function films(p) {
     }
   })(p.dir, 0);
   return out.sort((a, b) => b.at - a.at).slice(0, 60);
+}
+// Frames per second of a video, or 0 when ffprobe is missing or cannot tell.
+const rates = new Map();
+function fps(f) {
+  const k = `${f}|${fs.statSync(f).mtimeMs}`;
+  if (!rates.has(k)) rates.set(k, new Promise(ok => execFile('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=avg_frame_rate', '-of', 'csv=p=0', f], { windowsHide: true, timeout: 10000 }, (e, out) => {
+    const [a, b] = String(out || '').trim().split('/').map(Number), r = a / (b || 1); if (e) rates.delete(k); ok(!e && r > 0 && r <= 240 ? r : 0);
+  })));
+  return rates.get(k);
 }
 const inside = (p, f) => { const full = path.resolve(p.dir, f), rel = path.relative(p.dir, full); return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? full : null };
 
@@ -169,6 +178,10 @@ const server = http.createServer(async (q, s) => {
       const r = p && runs[p.id], c = p && chat(p);
       return json({ agents: { claude: !!agents.claude, codex: !!agents.codex }, skill: !!skill, projects: projects.map(({ id, name, dir }) => ({ id, name, missing: !fs.existsSync(dir) })),
         project: p ? { id: p.id, dir: p.dir, messages: c.messages.slice(-80), sessions: { claude: !!c.sessions.claude, codex: !!c.sessions.codex }, films: films(p), scenes: read(path.join(p.dir, 'scenes.json'), {}), run: r ? { agent: r.agent, doing: r.doing, seconds: Math.round((Date.now() - r.started) / 1000) } : null } : null });
+    }
+    if (a === '/api/fps' && p) {
+      const f = inside(p, u.searchParams.get('f') || ''); if (!f || !VIDEO.has(path.extname(f).toLowerCase()) || !fs.existsSync(f)) return json({ error: 'Not found' }, 404);
+      return json({ fps: await fps(f) });
     }
     if (a === '/api/pins' && q.method === 'GET') return json(p ? read(pinFile(p), {}) : {});
     if (q.method !== 'POST') return json({ error: 'Not found' }, 404);
