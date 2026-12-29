@@ -4,6 +4,8 @@ A browser canvas for making motion films with Codex or Claude Code and the
 [Cinetic Studio](https://github.com/Leonxlnx/cinetic) skill by Leon Lin.
 Pause the film, click a spot, say what should change, and the agent renders a new version.
 
+![Motion canvas with a film paused on a bowl of noodles and a comment pinned on the egg yolk](docs/screenshot.png)
+
 ## What you need
 
 - [Node.js](https://nodejs.org) 18 or newer
