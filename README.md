@@ -23,6 +23,7 @@ Your browser opens the canvas. Keep the terminal window open while you work.
 3. Pause, click the spot that feels wrong, and pin a comment. Pin as many as you like, then **Send**.
    Unsent comments are kept with each version, even if you reload.
 4. The new version appears by itself. **Hold to compare** shows the version before it.
+   Choose any other version in the menu beside the button.
 
 Ctrl + mouse wheel zooms. Space plays. Arrow keys step one frame.
 
