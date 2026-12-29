@@ -13,7 +13,8 @@ const KEY = crypto.randomBytes(18).toString('hex'), LIST = path.join(APP, 'proje
 const VIDEO = new Set(['.mp4', '.webm']), SKIP = new Set(['node_modules', '.git', '.canvas', 'assets', 'work', 'venv', '.venv', '__pycache__']);
 let port = +process.env.PORT || 4827;
 const read = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')) } catch { return d } };
-const write = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(v, null, 1)) };
+// Write to a temporary file first, so a crash cannot leave a half-written one behind.
+const write = (f, v) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f + '.tmp', JSON.stringify(v, null, 1)); fs.renameSync(f + '.tmp', f) };
 
 // ---------- finding the agents and the skill ----------
 function find(cmd) {
@@ -26,11 +27,13 @@ const agents = { claude: find('claude'), codex: find('codex') };
 const skill = ['.agents', '.claude', '.codex'].map(d => path.join(HOME, d, 'skills', 'cinetic-studio')).find(d => fs.existsSync(path.join(d, 'SKILL.md'))) || null;
 
 // ---------- projects ----------
-let projects = read(LIST, []).filter(p => p?.id && fs.existsSync(p.dir));
+// A film whose folder is missing (an unplugged drive, say) stays in the list and works again when the folder is back.
+let projects = read(LIST, []).filter(p => p?.id && p.dir);
 const runs = {};
-const get = id => projects.find(p => p.id === id);
+const get = id => projects.find(p => p.id === id && fs.existsSync(p.dir));
 const chatFile = p => path.join(p.dir, '.canvas', 'chat.json');
 const chat = p => p.chat ??= read(chatFile(p), { messages: [], sessions: {} });
+const pinFile = p => path.join(p.dir, '.canvas', 'pins.json');
 const saveChat = p => write(chatFile(p), chat(p));
 const saveList = () => write(LIST, projects.map(({ id, name, dir }) => ({ id, name, dir })));
 function addProject(name, dir) {
@@ -69,8 +72,8 @@ How this project works:
 const RUN = ['python', 'python3', 'py', 'ffmpeg', 'ffprobe', 'node'];
 const quote = a => /[^\w@%+=:,./\\-]/.test(a) ? `"${a.replaceAll('"', '')}"` : a;
 
-function send(p, { agent, text, notes, film, net }) {
-  const c = chat(p), dir = path.join(p.dir, '.canvas', 'frames'), pics = [], lines = [], stamp = Date.now();
+function send(p, job, again) {
+  const { agent, text, notes, film, net } = job, c = chat(p), dir = path.join(p.dir, '.canvas', 'frames'), pics = [], lines = [], stamp = Date.now();
   fs.mkdirSync(dir, { recursive: true }); for (const d of ['renders', 'assets', 'work']) fs.mkdirSync(path.join(p.dir, d), { recursive: true });
   notes.forEach((n, i) => {
     let pic = '';
@@ -79,14 +82,15 @@ function send(p, { agent, text, notes, film, net }) {
   });
   const id = c.sessions[agent], other = c.messages.length && !id;
   const prompt = [id ? '' : setup(), other ? 'This project already has work in it. Read project-notes.md and look at renders/ and the source files before you continue.' : '',
+    agent === 'claude' && !net ? 'Web search and web pages are off for this message. If you need them, ask the person to tick the web box.' : '',
     film ? `The person is looking at: ${film}` : '', lines.length ? `Comments pinned on ${film}:\n${lines.join('\n')}` : '', text ? `Message:\n${text}` : lines.length ? 'Make these changes and render a new version.' : ''].filter(Boolean).join('\n\n');
-  c.messages.push({ who: 'you', text, notes: notes.map(n => ({ t: n.t, text: n.text })), at: stamp }); saveChat(p);
+  if (!again) { c.messages.push({ who: 'you', text, notes: notes.map(n => ({ t: n.t, text: n.text })), at: stamp }); saveChat(p) }
 
   let args;
   if (agent === 'claude') {
     // Edits inside the project are allowed. Only the listed programs may run without a question; everything else is refused.
-    const allow = ['WebSearch', 'WebFetch', ...RUN.flatMap(r => [`Bash(${r} *)`, `PowerShell(${r} *)`])].join(',');
-    args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits', '--allowedTools', allow, ...(skill ? ['--add-dir', skill] : []), ...(id ? ['--resume', id] : [])];
+    const web = ['WebSearch', 'WebFetch'], allow = [...(net ? web : []), ...RUN.flatMap(r => [`Bash(${r} *)`, `PowerShell(${r} *)`])].join(',');
+    args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits', '--allowedTools', allow, ...(net ? [] : ['--disallowedTools', web.join(',')]), ...(skill ? ['--add-dir', skill] : []), ...(id ? ['--resume', id] : [])];
   } else {
     // Codex runs in its own sandbox: it can write only in the project folder.
     args = ['exec', ...(id ? ['resume'] : []), '-c', 'sandbox_mode=workspace-write', '-c', `sandbox_workspace_write.network_access=${!!net}`, '--skip-git-repo-check', ...pics.flatMap(f => ['-i', f]), '--json', ...(id ? [id] : []), '-'];
@@ -102,10 +106,14 @@ function send(p, { agent, text, notes, film, net }) {
   let over = false;
   const end = code => {
     if (over) return; over = true; delete runs[p.id];
+    // The saved conversation is gone, so nothing has run yet: send the same message again in a new one.
+    if (id && !again && !run.stopped && !run.reply.length && /no conversation found|no rollout found|(session|thread|conversation)[^\n]{0,80}not found/i.test(run.failed + '\n' + run.err)) {
+      delete c.sessions[agent]; try { saveChat(p); return send(p, job, true) } catch (e) { run.failed = e.message }
+    }
     let out = run.reply.join('\n\n').trim();
     const bad = run.stopped ? 'Stopped.' : run.failed || (code ? run.err.trim().split('\n').slice(-6).join('\n') || `The agent stopped with code ${code}.` : '');
     if (run.denied.length) out += `\n\nNot allowed to run: ${[...new Set(run.denied)].slice(0, 4).join(', ')}`;
-    c.messages.push({ who: agent, text: out || (bad ? '' : 'Finished, with no message.'), error: bad, at: Date.now() }); saveChat(p);
+    c.messages.push({ who: agent, text: out || (bad ? '' : 'Finished, with no message.'), error: bad, at: Date.now() }); try { saveChat(p) } catch (e) { console.error(`Could not save the chat: ${e.message}`) }
   };
   child.on('error', e => { run.failed = e.message; end(1) }); child.on('close', end);
 }
@@ -135,6 +143,7 @@ function halt(run) { run.stopped = true; if (WIN) spawn('taskkill', ['/PID', Str
 
 // ---------- the page and its requests ----------
 const body = (q, max) => new Promise((ok, no) => { const a = []; let n = 0; q.on('data', d => { n += d.length; if (n > max) { no(Error('That is too large.')); q.destroy() } else a.push(d) }); q.on('end', () => ok(Buffer.concat(a))); q.on('error', no) });
+const cleanNotes = l => (Array.isArray(l) ? l : []).slice(0, 20).map(n => ({ t: num(n.t), x: Math.round(num(n.x)), y: Math.round(num(n.y)), w: num(n.w), h: num(n.h), text: String(n.text || '').slice(0, 2000), pic: typeof n.pic === 'string' ? n.pic : '' }));
 const num = v => Number.isFinite(+v) ? Math.max(0, +v) : 0;
 const server = http.createServer(async (q, s) => {
   const json = (v, code = 200) => { s.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); s.end(JSON.stringify(v)) };
@@ -158,13 +167,17 @@ const server = http.createServer(async (q, s) => {
     }
     if (a === '/api/state') {
       const r = p && runs[p.id], c = p && chat(p);
-      return json({ agents: { claude: !!agents.claude, codex: !!agents.codex }, skill: !!skill, projects: projects.map(({ id, name }) => ({ id, name })),
-        project: p ? { id: p.id, dir: p.dir, messages: c.messages.slice(-80), films: films(p), scenes: read(path.join(p.dir, 'scenes.json'), {}), run: r ? { agent: r.agent, doing: r.doing, seconds: Math.round((Date.now() - r.started) / 1000) } : null } : null });
+      return json({ agents: { claude: !!agents.claude, codex: !!agents.codex }, skill: !!skill, projects: projects.map(({ id, name, dir }) => ({ id, name, missing: !fs.existsSync(dir) })),
+        project: p ? { id: p.id, dir: p.dir, messages: c.messages.slice(-80), sessions: { claude: !!c.sessions.claude, codex: !!c.sessions.codex }, films: films(p), scenes: read(path.join(p.dir, 'scenes.json'), {}), run: r ? { agent: r.agent, doing: r.doing, seconds: Math.round((Date.now() - r.started) / 1000) } : null } : null });
     }
+    if (a === '/api/pins' && q.method === 'GET') return json(p ? read(pinFile(p), {}) : {});
     if (q.method !== 'POST') return json({ error: 'Not found' }, 404);
     if (a === '/api/upload' && p) {
       const name = path.basename(u.searchParams.get('name') || 'file').replace(/[^\p{L}\p{N}. _-]/gu, '').replace(/^\.+/, '') || 'file';
-      const dir = path.join(p.dir, 'assets'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, name), await body(q, 300e6)); return json({ name });
+      const dir = path.join(p.dir, 'assets'); const data = await body(q, 300e6), { name: stem, ext } = path.parse(name); fs.mkdirSync(dir, { recursive: true });
+      // Never replace an earlier file: a second logo.png becomes "logo 2.png".
+      let free = name, i = 2; while (fs.existsSync(path.join(dir, free))) free = `${stem} ${i++}${ext}`;
+      fs.writeFileSync(path.join(dir, free), data, { flag: 'wx' }); return json({ name: free });
     }
     const b = JSON.parse((await body(q, 60e6)).toString() || '{}');
     if (a === '/api/new') {
@@ -178,10 +191,19 @@ const server = http.createServer(async (q, s) => {
       return json({ id: addProject(path.basename(dir), dir).id });
     }
     if (a === '/api/stop' && p) { if (runs[p.id]) halt(runs[p.id]); return json({}) }
+    if (a === '/api/pins' && p) {
+      const film = String(b.film || ''); if (!inside(p, film) || !VIDEO.has(path.extname(film).toLowerCase())) return json({ error: 'Not found' }, 404);
+      const all = read(pinFile(p), {}), notes = cleanNotes(b.notes); if (notes.length) all[film] = notes; else delete all[film];
+      write(pinFile(p), all); return json({});
+    }
+    if (a === '/api/reset' && p) {
+      if (runs[p.id]) return json({ error: 'The agent is still working on this film.' }, 409);
+      if (Object.hasOwn(agents, b.agent)) { delete chat(p).sessions[b.agent]; saveChat(p) } return json({});
+    }
     if (a === '/api/send' && p) {
       if (runs[p.id]) return json({ error: 'The agent is still working on this film.' }, 409);
       if (!Object.hasOwn(agents, b.agent) || !agents[b.agent]) return json({ error: `${b.agent === 'codex' ? 'Codex' : 'Claude Code'} was not found on this computer.` }, 400);
-      const text = String(b.text || '').slice(0, 20000), notes = (Array.isArray(b.notes) ? b.notes : []).slice(0, 20).map(n => ({ t: num(n.t), x: Math.round(num(n.x)), y: Math.round(num(n.y)), w: num(n.w), h: num(n.h), text: String(n.text || '').slice(0, 2000), pic: typeof n.pic === 'string' ? n.pic : '' }));
+      const text = String(b.text || '').slice(0, 20000), notes = cleanNotes(b.notes);
       if (!text.trim() && !notes.length) return json({ error: 'Write a message or pin a comment first.' }, 400);
       const film = b.film && inside(p, String(b.film)) ? String(b.film) : ''; send(p, { agent: b.agent, text, notes, film, net: b.net }); return json({});
     }

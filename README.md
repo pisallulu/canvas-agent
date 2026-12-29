@@ -21,6 +21,7 @@ Your browser opens the canvas. Keep the terminal window open while you work.
 1. **New film**, then describe it. Add your logo, photos and music with **Add files**.
 2. The agent replies with ideas and a storyboard. Choose one and ask for a test.
 3. Pause, click the spot that feels wrong, and pin a comment. Pin as many as you like, then **Send**.
+   Unsent comments are kept with each version, even if you reload.
 4. The new version appears by itself. **Hold to compare** shows the version before it.
 
 Ctrl + mouse wheel zooms. Space plays. Arrow keys step one frame.
@@ -28,7 +29,8 @@ Ctrl + mouse wheel zooms. Space plays. Arrow keys step one frame.
 ## What the agent may do
 
 - **Claude Code** may edit files in the film's folder and run `python`, `node` and `ffmpeg`
-  without asking. Those programs can reach the rest of your computer, so only open folders you trust.
+  without asking. Those programs can reach the rest of your computer and the internet, so only open
+  folders you trust. Its own web search and page reading are off unless you tick the box.
 - **Codex** runs in its own sandbox and can write only in the film's folder. Internet access is off
   unless you tick the box.
 - The page listens only on your own computer (`127.0.0.1`).
