@@ -66,7 +66,7 @@ const inside = (p, f) => { const full = path.resolve(p.dir, f), rel = path.relat
 // ---------- talking to the agents ----------
 const setup = () => `You are making motion films with a person who is watching in Motion canvas, a browser page that shows your videos and sends you their clicks and comments.
 
-${skill ? `Use the Cinetic Studio skill by Leon Lin. Read "${path.join(skill, 'SKILL.md')}" first and follow it, opening the references it points to when they apply. Never change files in the skill folder.` : 'Use the cinetic-studio skill if you have it. If you do not, say so and give this command: npx skills add Leonxlnx/cinetic --skill cinetic-studio'}
+${skill ? `Use the Cinetic Studio skill by Leon Lin. Read "${path.join(skill, 'SKILL.md')}" first and follow it, opening the references it points to when they apply. Never change files in the skill folder.` : 'Use the cinetic-studio skill if you have it. If you do not, say so and give this command: npx skills add Leonxlnx/cinetic --skill cinetic-studio -g'}
 
 How this project works:
 - Work only in the current folder. The person's own files (logo, photos, music) are in assets/.

@@ -8,14 +8,24 @@ Pause the film, click a spot, say what should change, and the agent renders a ne
 
 ## What you need
 
-- [Node.js](https://nodejs.org) 18 or newer
+- [Node.js](https://nodejs.org) 22.20 or newer
 - [Claude Code](https://code.claude.com/docs) or [Codex](https://github.com/openai/codex), installed and signed in
 - Python 3.10+ and FFmpeg, which Cinetic uses to render
-- The skill: `npx skills add Leonxlnx/cinetic --skill cinetic-studio`
+- The skill: `npx skills add Leonxlnx/cinetic --skill cinetic-studio -g`.
+  Keep the `-g`: it installs the skill for your user account, which is where Motion canvas looks.
+
+## Get the app
+
+```
+git clone https://github.com/pisallulu/canvas-agent.git
+```
+
+No Git? Choose **Code**, then **Download ZIP** on the GitHub page, and unzip it.
+The folder is then called `canvas-agent-main`.
 
 ## Start
 
-On Windows, double-click `Start.cmd`. Anywhere else, run `node server.mjs`.
+On Windows, double-click `Start.cmd` in the `canvas-agent` folder. Anywhere else, run `node server.mjs` there.
 Your browser opens the canvas. Keep the terminal window open while you work.
 
 ## Use
@@ -40,6 +50,12 @@ Ctrl + mouse wheel zooms. Space plays. Arrow keys step one frame.
 - Both agents use your own accounts and their usage limits.
 
 Films are saved in `projects/`, which Git ignores.
+
+## Update
+
+Close the app, run `git pull` in the `canvas-agent` folder, then start it again.
+If you used the ZIP, download it again and copy its files over the old ones. Do not delete the old folder:
+your films are in its `projects` folder.
 
 ## Tests
 
